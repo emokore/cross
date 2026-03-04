@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Кроссворд по менеджменту</title>
+  <style>
+    :root { --cell: 50px; --gap: 3px; }
+    body { font-family: Arial, sans-serif; margin: 16px; color:#111; }
+    h1 { margin: 0 0 15px; font-size: 20px; }
+    .hint { color:#6b7280; font-size: 13px; margin-bottom: 10px; }
+
+    .wrap { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; }
+
+    .board {
+      display: grid;
+      gap: var(--gap);
+      padding: 10px;
+      background:#808080;
+      border-radius: 10px;
+      width: fit-content;
+      user-select: none;
+    }
+    .cell { position: relative; background:#fff; border-radius: 2px; display:grid; place-items:center; }
+    .cell.black { background:#808080; }
+    .cell input{
+      width:100%; height:100%;
+      border:0; outline:none;
+      background:transparent;
+      text-align:center;
+      font-size:28px;
+      text-transform: uppercase;
+      padding:0;
+      color:#000;
+    }
+    .cell .num{
+      position:absolute; top:1px; left:2px;
+      font-size:12px; opacity:.90;
+	  color:#000;
+      pointer-events:none;
+    }
+
+    .cell.correct { box-shadow: inset 0 0 0 2px #22c55e; }
+    .cell.wrong   { box-shadow: inset 0 0 0 2px #ef4444; }
+
+    .panel { display:grid; gap: 10px; }
+    .buttons { display:flex; gap:8px; flex-wrap:wrap; }
+    button{
+      border:1px solid #d1d5db; background:#fff;
+      padding:8px 10px; border-radius: 10px; cursor:pointer;
+    }
+    button:hover { background:#f3f4f6; }
+
+    .list { border:1px solid #e5e7eb; border-radius:12px; padding:10px 12px; background:#fff; }
+    .list h2 { margin:0 0 8px; font-size:14px; }
+    ol { margin:0; padding-left:18px; }
+    li { margin:6px 0; }
+    .len { color:#6b7280; font-size: 13px; opacity:.50;}
+
+    .error {
+      display:none;
+      border:1px solid #fecaca;
+      background:#fef2f2;
+      color:#991b1b;
+      padding:10px 12px;
+      border-radius:12px;
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+  </style>
+</head>
+
+<body>
+  <h1>Кроссворд по менеджменту</h1>
+  <div class="hint"></div>
+
+  <div class="wrap">
+    <div>
+      <div id="board" class="board" aria-label="Поле кроссворда"></div>
+    </div>
+
+    <div class="panel">
+      <div class="buttons">
+        <button id="checkBtn">Проверить</button>
+        <button id="clearBtn">Очистить</button>
+        <button id="revealBtn">Показать ответы</button>
+        <button id="regenBtn">Перегенерировать</button>
+      </div>
+
+      <div id="err" class="error"></div>
+
+      <div class="list">
+        <h2>По горизонтали</h2>
+        <ol id="across"></ol>
+      </div>
+
+      <div class="list">
+        <h2>По вертикали</h2>
+        <ol id="down"></ol>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* =======================
+   1) СЛОВА (20 сущ.)
+   ======================= */
+const WORDS = [
+  {answer:"ОРГАНИЗАЦИЯ", clue:"Построение структуры и распределение задач."},
+  {answer:"ПЛАНИРОВАНИЕ", clue:"Определение целей и шагов их достижения."},
+  {answer:"СТРАТЕГИЯ", clue:"Долгосрочный план развития."},
+  {answer:"КОНТРОЛЬ", clue:"Проверка выполнения и корректировка."},
+  {answer:"МОТИВАЦИЯ", clue:"Побуждение сотрудников к результату."},
+  {answer:"ЛИДЕРСТВО", clue:"Влияние на людей ради общей цели."},
+  {answer:"КОММУНИКАЦИЯ", clue:"Обмен информацией в компании."},
+  {answer:"ПРОЕКТ", clue:"Временное предприятие с уникальным результатом."},
+  {answer:"ПРОЦЕСС", clue:"Последовательность действий в работе."},
+  {answer:"РЕСУРСЫ", clue:"Люди, время, деньги и др. средства достижения целей."},
+  {answer:"ПЕРСОНАЛ", clue:"Сотрудники организации."},
+  {answer:"КОМАНДА", clue:"Группа людей, совместно достигающих цели."},
+  {answer:"РЕШЕНИЕ", clue:"Выбранный вариант действий менеджера."},
+  {answer:"АНАЛИЗ", clue:"Разбор данных для понимания ситуации."},
+  {answer:"КАЧЕСТВО", clue:"Соответствие требованиям и ожиданиям."},
+  {answer:"КУЛЬТУРА", clue:"Ценности и нормы поведения в организации."},
+  {answer:"МАРКЕТИНГ", clue:"Изучение рынка и продвижение продукта."},
+  {answer:"БЮДЖЕТ", clue:"Финансовый план доходов и расходов."},
+  {answer:"РИСК", clue:"Вероятность неблагоприятного исхода."},
+  {answer:"ДОХОД", clue:"Поступления денежных средств."},
+].map(x => ({...x, answer: x.answer.replace(/Ё/g,"Е").toUpperCase()}));
+
+/* =======================
+   2) ГЕНЕРАТОР КРОССВОРДА
+   ======================= */
+const SIZE = 25;
+const MAX_TRIES = 200;
+
+function emptyGrid() {
+  return Array.from({length: SIZE}, () => Array(SIZE).fill(null));
+}
+
+function inBounds(r,c){ return r>=0 && r<SIZE && c>=0 && c<SIZE; }
+
+function canPlace(grid, word, r, c, dir) {
+  const dr = dir==="down" ? 1 : 0;
+  const dc = dir==="across" ? 1 : 0;
+
+  // проверка границ + конфликта букв
+  for (let i=0;i<word.length;i++){
+    const rr = r + dr*i, cc = c + dc*i;
+    if (!inBounds(rr,cc)) return false;
+    const ch = grid[rr][cc];
+    if (ch && ch !== word[i]) return false;
+  }
+
+  // простая проверка "не приклеиваться боком" (чтобы были нормальные слова, не сплошной блок)
+  // клетки до и после слова по направлению должны быть пустыми/вне
+  const br = r - dr, bc = c - dc;
+  const ar = r + dr*word.length, ac = c + dc*word.length;
+  if (inBounds(br,bc) && grid[br][bc]) return false;
+  if (inBounds(ar,ac) && grid[ar][ac]) return false;
+
+  // боковые клетки (перпендикулярные) — если там буква, то это должно быть пересечение (т.е. текущая клетка занята той же буквой)
+  const pr = dir==="down" ? 0 : 1;
+  const pc = dir==="down" ? 1 : 0;
+  for (let i=0;i<word.length;i++){
+    const rr = r + dr*i, cc = c + dc*i;
+    const leftR = rr - pr, leftC = cc - pc;
+    const rightR= rr + pr, rightC= cc + pc;
+    const here = grid[rr][cc];
+
+    // если мы ставим в пустую клетку, то рядом не должно быть букв слева/справа (иначе получится “двойное” слово)
+    if (!here) {
+      if (inBounds(leftR,leftC) && grid[leftR][leftC]) return false;
+      if (inBounds(rightR,rightC) && grid[rightR][rightC]) return false;
+    }
+  }
+
+  return true;
+}
+
+function place(grid, word, r, c, dir) {
+  const dr = dir==="down" ? 1 : 0;
+  const dc = dir==="across" ? 1 : 0;
+  for (let i=0;i<word.length;i++){
+    grid[r+dr*i][c+dc*i] = word[i];
+  }
+}
+
+function cloneGrid(grid){
+  return grid.map(row => row.slice());
+}
+
+function getAllLetters(grid){
+  const cells = [];
+  for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++){
+    if (grid[r][c]) cells.push({r,c,ch:grid[r][c]});
+  }
+  return cells;
+}
+
+// детерминированный псевдорандом
+function rng(seed){
+  let x = seed >>> 0;
+  return () => {
+    x = (x * 1664525 + 1013904223) >>> 0;
+    return x / 4294967296;
+  };
+}
+function shuffle(arr, rand){
+  const a = arr.slice();
+  for (let i=a.length-1;i>0;i--){
+    const j = Math.floor(rand()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+
+function generate(seed=1){
+  const rand = rng(seed);
+  let grid = emptyGrid();
+  let placed = [];
+
+  const list = shuffle(WORDS, rand).sort((a,b)=>b.answer.length-a.answer.length);
+
+  // 1) первое слово — в центр горизонтально
+  const first = list[0].answer;
+  const r0 = Math.floor(SIZE/2);
+  const c0 = Math.floor((SIZE-first.length)/2);
+  if (!canPlace(grid, first, r0, c0, "across")) throw new Error("Не удалось поставить первое слово.");
+  place(grid, first, r0, c0, "across");
+  placed.push({index:0, answer:first, r:r0, c:c0, dir:"across"});
+
+  // 2) остальные — через пересечения
+  for (let wIdx=1; wIdx<list.length; wIdx++){
+    const word = list[wIdx].answer;
+    let success = false;
+
+    // пробуем много вариантов пересечений
+    const letters = getAllLetters(grid);
+    const candidates = [];
+    for (let i=0;i<word.length;i++){
+      for (const cell of letters){
+        if (cell.ch !== word[i]) continue;
+        // если word[i] должен попасть в (cell.r, cell.c), вычисляем старт
+        // пробуем оба направления
+        candidates.push({dir:"across", r: cell.r, c: cell.c - i});
+        candidates.push({dir:"down",   r: cell.r - i, c: cell.c});
+      }
+    }
+    const candShuffled = shuffle(candidates, rand);
+
+    for (const cand of candShuffled){
+      if (canPlace(grid, word, cand.r, cand.c, cand.dir)){
+        place(grid, word, cand.r, cand.c, cand.dir);
+        placed.push({index:wIdx, answer:word, r:cand.r, c:cand.c, dir:cand.dir});
+        success = true;
+        break;
+      }
+    }
+
+    // если не удалось — пробуем “как есть” где-нибудь рядом (редко нужно)
+    if (!success){
+      // в генераторе это нормально — лучше перезапустить с другим seed
+      return null;
+    }
+  }
+
+  // приводим placed к исходным WORDS (вопросы/подсказки)
+  // мы перетасовали list, поэтому надо восстановить ссылки на clue
+  const placedFull = placed.map(p => {
+    const obj = list[p.index];
+    return {answer: obj.answer, clue: obj.clue, r:p.r, c:p.c, dir:p.dir};
+  });
+
+  return {grid, placed: placedFull};
+}
+
+function buildOrFail(){
+  let result = null;
+  let seed = Math.floor(Math.random()*1e9);
+  for (let t=0;t<MAX_TRIES;t++){
+    result = generate(seed + t);
+    if (result) return result;
+  }
+  throw new Error("Не получилось сгенерировать связный кроссворд за много попыток. Попробуй ещё раз.");
+}
+
+/* =======================
+   3) РЕНДЕР
+   ======================= */
+let state = null; // {grid, placed, numbersMap}
+
+function showError(msg){
+  const el = document.getElementById("err");
+  el.style.display = "block";
+  el.textContent = msg;
+}
+function hideError(){
+  const el = document.getElementById("err");
+  el.style.display = "none";
+  el.textContent = "";
+}
+
+function computeNumbers(placed){
+  // номер на старте каждого слова
+  // возвращаем map "r,c" -> номер
+  const map = new Map();
+  let n = 1;
+
+  // сортируем по чтению: сверху вниз, слева направо
+  const sorted = placed.slice().sort((a,b)=>{
+    if (a.r!==b.r) return a.r-b.r;
+    if (a.c!==b.c) return a.c-b.c;
+    return a.dir.localeCompare(b.dir);
+  });
+
+  const numbered = [];
+  for (const w of sorted){
+    const key = `${w.r},${w.c}`;
+    let num;
+    if (map.has(key)) num = map.get(key);
+    else { num = n++; map.set(key, num); }
+    numbered.push({...w, num});
+  }
+  return {startNum: map, numbered};
+}
+
+function renderBoard(grid, numbersMap){
+  const board = document.getElementById("board");
+  board.style.gridTemplateColumns = `repeat(${SIZE}, var(--cell))`;
+  board.innerHTML = "";
+
+  for (let r=0;r<SIZE;r++){
+    for (let c=0;c<SIZE;c++){
+      const cell = document.createElement("div");
+      cell.className = "cell" + (grid[r][c] ? "" : " black");
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+
+      if (grid[r][c]){
+        const input = document.createElement("input");
+        input.maxLength = 1;
+        input.autocomplete = "off";
+        input.addEventListener("input", (e)=>{
+          e.target.value = (e.target.value||"")
+            .toUpperCase().replace(/Ё/g,"Е").replace(/[^А-Я]/g,"");
+        });
+        cell.appendChild(input);
+
+        const key = `${r},${c}`;
+        if (numbersMap.has(key)){
+          const num = document.createElement("div");
+          num.className = "num";
+          num.textContent = numbersMap.get(key);
+          cell.appendChild(num);
+        }
+      }
+      board.appendChild(cell);
+    }
+  }
+}
+
+function renderClues(numbered){
+  const across = document.getElementById("across");
+  const down = document.getElementById("down");
+
+  const a = numbered.filter(x=>x.dir==="across").sort((x,y)=>x.num-y.num);
+  const d = numbered.filter(x=>x.dir==="down").sort((x,y)=>x.num-y.num);
+
+  across.innerHTML = a.map(w => `<li><b>${w.num}</b>. ${w.clue} <span class="len">(${w.answer.length})</span></li>`).join("");
+  down.innerHTML   = d.map(w => `<li><b>${w.num}</b>. ${w.clue} <span class="len">(${w.answer.length})</span></li>`).join("");
+}
+
+function clearMarks(){
+  document.querySelectorAll(".cell").forEach(c=>c.classList.remove("correct","wrong"));
+}
+
+function check(){
+  if (!state) return;
+  clearMarks();
+  document.querySelectorAll(".cell").forEach(cell=>{
+    const r=+cell.dataset.r, c=+cell.dataset.c;
+    const correct = state.grid[r][c];
+    if (!correct) return;
+    const input = cell.querySelector("input");
+    const val = (input.value||"").toUpperCase().replace(/Ё/g,"Е");
+    if (!val) return;
+    if (val === correct) cell.classList.add("correct");
+    else cell.classList.add("wrong");
+  });
+}
+function clearAll(){
+  clearMarks();
+  document.querySelectorAll(".cell input").forEach(i=>i.value="");
+}
+function reveal(){
+  if (!state) return;
+  clearMarks();
+  document.querySelectorAll(".cell").forEach(cell=>{
+    const r=+cell.dataset.r, c=+cell.dataset.c;
+    const correct = state.grid[r][c];
+    if (!correct) return;
+    cell.querySelector("input").value = correct;
+    cell.classList.add("correct");
+  });
+}
+
+function regenerate(){
+  hideError();
+  try{
+    const {grid, placed} = buildOrFail();
+    const {startNum, numbered} = computeNumbers(placed);
+    state = {grid, placed, startNum, numbered};
+    renderBoard(grid, startNum);
+    renderClues(numbered);
+    clearAll();
+  } catch (e){
+    state = null;
+    showError("Ошибка генерации:\n" + (e?.message || String(e)));
+  }
+}
+
+document.getElementById("checkBtn").addEventListener("click", check);
+document.getElementById("clearBtn").addEventListener("click", clearAll);
+document.getElementById("revealBtn").addEventListener("click", reveal);
+document.getElementById("regenBtn").addEventListener("click", regenerate);
+
+regenerate();
+</script>
+</body>
+</html>
